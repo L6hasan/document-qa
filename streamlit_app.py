@@ -1,5 +1,27 @@
 import streamlit as st
+import streamlit.components.v1 as components
 from openai import OpenAI
+import uuid
+import json
+
+PENDO_AGENT_ID = "vhReyyLsx7XAuDDadY_eBiWT6pc"
+
+if "conversation_id" not in st.session_state:
+    st.session_state.conversation_id = str(uuid.uuid4())
+
+
+def track_agent(event_type, metadata):
+    js_metadata = json.dumps(metadata)
+    components.html(
+        f"""<script>
+        var pendo = (window.parent && window.parent.pendo) || window.pendo;
+        if (pendo && pendo.trackAgent) {{
+            pendo.trackAgent("{event_type}", {js_metadata});
+        }}
+        </script>""",
+        height=0,
+    )
+
 
 # Show title and description.
 st.title("📄 Document question answering")
@@ -42,6 +64,17 @@ else:
             }
         ]
 
+        # Track user prompt
+        prompt_message_id = str(uuid.uuid4())
+        track_agent("prompt", {
+            "agentId": PENDO_AGENT_ID,
+            "conversationId": st.session_state.conversation_id,
+            "messageId": prompt_message_id,
+            "content": question,
+            "suggestedPrompt": False,
+            "fileUploaded": uploaded_file is not None,
+        })
+
         # Generate an answer using the OpenAI API.
         stream = client.chat.completions.create(
             model="gpt-3.5-turbo",
@@ -50,4 +83,13 @@ else:
         )
 
         # Stream the response to the app using `st.write_stream`.
-        st.write_stream(stream)
+        response_text = st.write_stream(stream)
+
+        # Track agent response after streaming completes
+        track_agent("agent_response", {
+            "agentId": PENDO_AGENT_ID,
+            "conversationId": st.session_state.conversation_id,
+            "messageId": str(uuid.uuid4()),
+            "content": str(response_text),
+            "modelUsed": "gpt-3.5-turbo",
+        })
